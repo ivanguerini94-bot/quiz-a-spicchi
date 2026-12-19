@@ -191,7 +191,7 @@ if(hm&&POOL[+hm[1]]&&POOL[+hm[1]][+hm[2]]&&CATS[+hm[1]].k==='s'){
 else if(params.get('join')){
   const hostId=params.get('join');
   let me=store.get('qas-me')||{cid:Math.random().toString(36).slice(2,10),name:''};store.set('qas-me',me);
-  let conn=null,peer=null,V=null,status='Collegamento alla TV…',reveal=false,revKey='',tEndLocal=0,TI=null,named=!!me.name;
+  let connOpen=false,conn=null,peer=null,V=null,status='Collegamento alla TV…',reveal=false,revKey='',tEndLocal=0,TI=null,named=!!me.name;
   const ph=$('phone');ph.style.display='grid';
   const send=o=>{try{conn&&conn.open&&conn.send(o)}catch(e){}};
   function connect(){
@@ -201,16 +201,28 @@ else if(params.get('join')){
   }
   function open(){
     conn=peer.connect(hostId,{reliable:true});
-    conn.on('open',()=>{status='';if(named)send({type:'hello',cid:me.cid,name:me.name});draw()});
+    const c=conn;
+    setTimeout(()=>{if(c===conn&&!connOpen){status='Non riesco a raggiungere la TV.';draw()}},15000);
+    conn.on('open',()=>{connOpen=true;status='';if(named)send({type:'hello',cid:me.cid,name:me.name});draw()});
     conn.on('data',d=>{if(d&&d.type){V=d;if(d.type==='state'&&d.tl!=null){tEndLocal=Date.now()+d.tl*1000;runT()}draw()}});
-    conn.on('close',()=>{status='Collegamento perso. Riprovo…';draw();setTimeout(retry,1500)});
+    conn.on('close',()=>{connOpen=false;status='Collegamento perso. Riprovo…';draw();setTimeout(retry,1500)});
+    conn.on('error',()=>{connOpen=false;status='Non riesco a raggiungere la TV.';draw()});
   }
   let retrying=false;
   function retry(){if(retrying)return;retrying=true;setTimeout(()=>{retrying=false;if(conn&&conn.open)return;if(peer&&!peer.destroyed&&!peer.disconnected)open();else{try{peer&&peer.destroy()}catch(e){}peer=null;connect()}},300)}
   function runT(){clearInterval(TI);TI=setInterval(()=>{const el=$('ptimer');const s=Math.max(0,Math.ceil((tEndLocal-Date.now())/1000));if(el){el.textContent=s>0?s:'Tempo!'}if(s<=0)clearInterval(TI)},250)}
   function draw(){
     let h='';
-    if(!named||!V||V.type==='ask'){
+    if(named&&(!V||V.type==='ask')){
+      const st=V&&V.type==='ask'?esc(V.msg||'La TV non accetta altre squadre.'):(connOpen?'Collegato! La TV sta registrando la squadra…':(status||'Collegamento alla TV…'));
+      ph.innerHTML=`<div class="pcard"><h2>${esc(me.name)}</h2><p style="margin:0;font-size:1.1rem">${st}</p>
+      ${connOpen?'':`<p class="mute" style="margin:0">Se resta così per più di 15 secondi, collega il telefono alla <b>stessa Wi-Fi</b> del computer della TV (non usare i dati 4G/5G) e tocca Riprova.</p>`}
+      <div class="acts"><button class="big" id="rt">Riprova</button><button class="ghost" id="ren2">Cambia nome</button></div></div>`;
+      $('rt').onclick=()=>{status='Collegamento alla TV…';connOpen=false;try{conn&&conn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}peer=null;conn=null;draw();connect()};
+      $('ren2').onclick=()=>{named=false;V=null;draw()};
+      return;
+    }
+    if(!named||!V){
       h=`<div class="pcard"><h2>Quiz a spicchi</h2><p class="mute" style="margin:0">${status||'Collegato alla TV.'}</p>
       <label for="tn"><b>Nome della squadra</b></label><input id="tn" maxlength="18" value="${esc(me.name)}" placeholder="Es. I Castori">
       <button class="big" id="joinb">Entra</button></div>`;
